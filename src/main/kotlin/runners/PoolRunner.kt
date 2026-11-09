@@ -1,0 +1,47 @@
+
+package runners
+
+import workloads.CpuWorkload
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+object PoolRunner {
+
+    fun execute(
+        start: Int,
+        end: Int,
+        taskCount: Int,
+        workerCount: Int
+    ): Int {
+        require(taskCount > 0)
+        require(workerCount > 0)
+        require(end >= start)
+
+        val totalNumbers = end - start
+        val pool = Executors.newFixedThreadPool(workerCount)
+
+        try {
+            val tasks = (0 until taskCount).map { task ->
+                Callable {
+                    val chunkStart = start + (
+                            task.toLong() * totalNumbers / taskCount
+                            ).toInt()
+
+                    val chunkEnd = start + (
+                            (task + 1L) * totalNumbers / taskCount
+                            ).toInt()
+
+                    CpuWorkload.countPrimes(chunkStart, chunkEnd)
+                }
+            }
+
+            val futures = pool.invokeAll(tasks)
+
+            return futures.sumOf { it.get() }
+
+        } finally {
+            pool.shutdown()
+        }
+    }
+}
+
