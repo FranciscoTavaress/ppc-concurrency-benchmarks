@@ -1,42 +1,66 @@
+
 package benchmark
+
+import kotlin.random.Random
 
 object BenchmarkRunner {
 
     fun <T> run(
-        model: ModelType,
         workload: WorkloadType,
         config: BenchmarkConfig,
-        execute: () -> T
-    ) : BenchmarkResult<T> {
+        expectedResult: T,
+        tasks: List<BenchmarkTask<T>>
+    ): List<BenchmarkResult<T>> {
+
+        require(tasks.isNotEmpty())
+        require(tasks.map { it.model }.distinct().size == tasks.size) {
+            "Each model must appear only once"
+        }
+
+        val times = tasks.associate { task ->
+            task.model to mutableListOf<Double>()
+        }
+
+        val random = Random(42)
 
         // Warm-up
         repeat(config.warmupIterations) {
-            execute()
+            for (task in tasks.shuffled(random)) {
+                val result = task.execute()
+
+                check(result == expectedResult) {
+                    "Incorrect warm-up result for ${task.model}"
+                }
+            }
         }
 
-        val timesMs = mutableListOf<Double>()
-        var result: T? = null
-
+        // Measurements
         repeat(config.measurementIterations) {
-            val startTime = System.nanoTime()
+            for (task in tasks.shuffled(random)) {
 
-            val currentResult = execute()
+                val startTime = System.nanoTime()
 
-            val elapsedMs = (System.nanoTime() - startTime) / 1_000_000.0
+                val result = task.execute()
 
-            timesMs.add(elapsedMs)
+                val elapsedMs =
+                    (System.nanoTime() - startTime) / 1_000_000.0
 
-            result = currentResult
+                check(result == expectedResult) {
+                    "Incorrect result for ${task.model}"
+                }
+
+                times.getValue(task.model).add(elapsedMs)
+            }
         }
 
-
-        @Suppress("UNCHECKED_CAST")
-        return BenchmarkResult(
-            model = model,
-            workload = workload,
-            config = config,
-            timesMs = timesMs,
-            workloadResult = result as T
-        )
+        return tasks.map { task ->
+            BenchmarkResult(
+                model = task.model,
+                workload = workload,
+                config = config,
+                timesMs = times.getValue(task.model).toList(),
+                workloadResult = expectedResult
+            )
+        }
     }
 }
