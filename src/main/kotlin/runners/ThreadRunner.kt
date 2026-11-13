@@ -4,6 +4,7 @@ import workloads.CpuWorkload
 
 object ThreadRunner {
 
+    /** Counts primes across chunks covering [start, end). */
     fun execute(
         start: Int,
         end: Int,

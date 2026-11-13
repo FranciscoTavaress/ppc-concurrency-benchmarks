@@ -12,6 +12,4 @@ data class BenchmarkConfig(
         require(warmupIterations >= 0)
         require(measurementIterations > 0)
     }
-
-
 }

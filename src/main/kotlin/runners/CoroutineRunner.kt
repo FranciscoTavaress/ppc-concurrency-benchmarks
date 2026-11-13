@@ -6,6 +6,7 @@ import workloads.CpuWorkload
 
 object CoroutineRunner {
 
+    /** Counts primes across chunks covering [start, end). */
     fun execute(
         start: Int,
         end: Int,

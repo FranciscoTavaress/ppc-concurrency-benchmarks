@@ -7,7 +7,7 @@ fun main() {
     val configurations = listOf(1, 2, 4, 8, 16)
 
     val start = 0
-    val end = 1_000_000
+    val end = 1_000_001 // Exclusive: include 1,000,000 in the input.
     val expectedResult = 78_498
 
     for (parallelism in configurations) {

@@ -7,6 +7,7 @@ import java.util.concurrent.Executors
 
 object PoolRunner {
 
+    /** Counts primes across chunks covering [start, end). */
     fun execute(
         start: Int,
         end: Int,

@@ -17,10 +17,11 @@ object CpuWorkload {
         return true
     }
 
+    /** Counts primes in [start, end), excluding end. */
     fun countPrimes(start: Int, end: Int): Int {
         var count = 0
 
-        (start..end).forEach { number ->
+        (start until end).forEach { number ->
             if(isPrime(number)) {
                 count++
             }
