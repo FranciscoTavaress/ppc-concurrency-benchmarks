@@ -3,6 +3,7 @@ package runners
 
 import kotlinx.coroutines.*
 import workloads.CpuWorkload
+import workloads.IoWorkload
 
 object CoroutineRunner {
 
@@ -39,4 +40,32 @@ object CoroutineRunner {
 
         tasks.awaitAll().sum()
     }
+
+
+
+    fun executeIo(
+        taskCount: Int,
+        workerCount: Int
+    ): Int = runBlocking {
+        require(taskCount > 0)
+        require(workerCount > 0)
+
+        val dispatcher =
+            Dispatchers.Default.limitedParallelism(workerCount)
+
+        val tasks = (0 until taskCount).map {
+            async(dispatcher) {
+                val response = IoWorkload.executeRequestAsync()
+
+                check(response == "OK") {
+                    "Unexpected HTTP response: $response"
+                }
+
+                1
+            }
+        }
+
+        tasks.awaitAll().sum()
+    }
+
 }

@@ -1,6 +1,7 @@
 package runners
 
 import workloads.CpuWorkload
+import workloads.IoWorkload
 
 object SequentialRunner {
 
@@ -32,5 +33,24 @@ object SequentialRunner {
         }
 
         return totalPrimes
+    }
+
+
+    fun executeIo(taskCount: Int): Int {
+        require(taskCount > 0)
+
+        var completedRequests = 0
+
+        repeat(taskCount) {
+            val response = IoWorkload.executeRequest()
+
+            check(response == "OK") {
+                "Unexpected HTTP response: $response"
+            }
+
+            completedRequests++
+        }
+
+        return completedRequests
     }
 }

@@ -1,8 +1,38 @@
 
 import benchmark.*
 import runners.*
+import server.LocalHttpServer
+import workloads.IoWorkload
 import java.nio.file.Path
 
+
+fun main() {
+    val server = LocalHttpServer()
+    server.start()
+
+    try {
+        repeat(5) { iteration ->
+            val start = System.nanoTime()
+
+            val completed = CoroutineRunner.executeIo(
+                taskCount = 10,
+                workerCount = 2
+            )
+
+            val elapsedMs =
+                (System.nanoTime() - start) / 1_000_000.0
+
+            println(
+                "Run ${iteration + 1}: " +
+                        "$completed requests in $elapsedMs ms"
+            )
+        }
+    } finally {
+        server.stop()
+    }
+}
+
+/*
 fun main() {
     val configurations = listOf(1, 2, 4, 8, 16)
 
@@ -87,3 +117,5 @@ fun main() {
         BenchmarkCsvWriter.write(results, filePath)
     }
 }
+ */
+

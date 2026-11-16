@@ -1,6 +1,9 @@
 package runners
 
 import workloads.CpuWorkload
+import workloads.IoWorkload
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 object ThreadRunner {
 
@@ -35,5 +38,37 @@ object ThreadRunner {
         threads.forEach { it.join() }
 
         return partialResults.sum()
+    }
+
+
+    fun executeIo(taskCount: Int): Int {
+        require(taskCount > 0)
+
+        val completed = AtomicInteger(0)
+        val failure = AtomicReference<Throwable?>(null)
+
+        val threads = (0 until taskCount).map {
+            Thread {
+                try {
+                    val response = IoWorkload.executeRequest()
+
+                    check(response == "OK") {
+                        "Unexpected HTTP response: $response"
+                    }
+
+                    completed.incrementAndGet()
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                }
+            }
+        }
+
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+
+        failure.get()?.let { throw IllegalStateException("HTTP request failed", it) }
+
+        check(completed.get() == taskCount)
+        return completed.get()
     }
 }

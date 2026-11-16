@@ -2,6 +2,7 @@
 package runners
 
 import workloads.CpuWorkload
+import workloads.IoWorkload
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
@@ -40,6 +41,36 @@ object PoolRunner {
 
             return futures.sumOf { it.get() }
 
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    fun executeIo(
+        taskCount: Int,
+        workerCount: Int
+    ): Int {
+        require(taskCount > 0)
+        require(workerCount > 0)
+
+        val pool = Executors.newFixedThreadPool(workerCount)
+
+        try {
+            val tasks = (0 until taskCount).map {
+                Callable {
+                    val response = IoWorkload.executeRequest()
+
+                    check(response == "OK") {
+                        "Unexpected HTTP response: $response"
+                    }
+
+                    1
+                }
+            }
+
+            val futures = pool.invokeAll(tasks)
+
+            return futures.sumOf { it.get() }
         } finally {
             pool.shutdown()
         }
