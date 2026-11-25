@@ -1,0 +1,14 @@
+﻿{
+    "kind":  "definitive",
+    "protocolId":  "PPC-FINAL-V1",
+    "workload":  "MIXED",
+    "taskCounts":  [
+                       2,
+                       4,
+                       8
+                   ],
+    "workerCount":  4,
+    "warmupIterations":  3,
+    "measurementIterations":  5,
+    "repetitions":  8
+}

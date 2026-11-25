@@ -1,3 +1,4 @@
+
 package workloads
 
 import kotlinx.coroutines.future.await
@@ -5,6 +6,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 
 object IoWorkload {
 
@@ -12,6 +14,7 @@ object IoWorkload {
 
     private val request = HttpRequest.newBuilder()
         .uri(URI.create("http://127.0.0.1:8080/work"))
+        .timeout(Duration.ofSeconds(10))
         .GET()
         .build()
 

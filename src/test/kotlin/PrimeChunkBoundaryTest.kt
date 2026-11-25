@@ -19,9 +19,9 @@ class PrimeChunkBoundaryTest {
     }
 
     private fun assertAllModelsCount(start: Int, end: Int, tasks: Int, expected: Int) {
-        assertEquals(expected, SequentialRunner.execute(start, end, tasks), "sequential")
-        assertEquals(expected, ThreadRunner.execute(start, end, tasks), "threads")
-        assertEquals(expected, PoolRunner.execute(start, end, tasks, workerCount = 2), "pool")
-        assertEquals(expected, CoroutineRunner.execute(start, end, tasks, workerCount = 2), "coroutines")
+        assertEquals(expected, SequentialRunner.executeCpu(start, end, tasks), "sequential")
+        assertEquals(expected, ThreadRunner.executeCpu(start, end, tasks), "threads")
+        assertEquals(expected, PoolRunner.executeCpu(start, end, tasks, workerCount = 2), "pool")
+        assertEquals(expected, CoroutineRunner.executeCpu(start, end, tasks, workerCount = 2), "coroutines")
     }
 }

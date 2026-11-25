@@ -3,13 +3,14 @@ package runners
 
 import workloads.CpuWorkload
 import workloads.IoWorkload
+import workloads.MixedWorkload
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 object PoolRunner {
 
     /** Counts primes across chunks covering [start, end). */
-    fun execute(
+    fun executeCpu(
         start: Int,
         end: Int,
         taskCount: Int,
@@ -75,5 +76,33 @@ object PoolRunner {
             pool.shutdown()
         }
     }
+
+
+    fun executeMixed(
+        sequence: String,
+        k: Int,
+        taskCount: Int,
+        workerCount: Int
+    ): Int {
+        require(taskCount > 0)
+        require(workerCount > 0)
+
+        val pool = Executors.newFixedThreadPool(workerCount)
+
+        try {
+            val tasks = (0 until taskCount).map {
+                Callable {
+                    MixedWorkload.execute(sequence, k)
+                }
+            }
+
+            val futures = pool.invokeAll(tasks)
+
+            return futures.sumOf { it.get() }
+        } finally {
+            pool.shutdown()
+        }
+    }
+
 }
 

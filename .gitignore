@@ -46,3 +46,30 @@ bin/
 
 # IntelliJ local configuration
 .idea/
+
+# Python virtual environment
+.venv/
+
+# Python generated files
+__pycache__/
+*.pyc
+
+# LaTeX build artifacts (keep paper sources and the final PDF)
+/paper/*.aux
+/paper/*.bbl
+/paper/*.blg
+/paper/*.log
+/paper/*.out
+/paper/*.toc
+/paper/*.lof
+/paper/*.lot
+/paper/*.fls
+/paper/*.fdb_latexmk
+/paper/*.synctex.gz
+/paper/*.synctex(busy)
+/paper/*.nav
+/paper/*.snm
+/paper/*.vrb
+/paper/*.xdv
+/paper/*.bcf
+/paper/*.run.xml

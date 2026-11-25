@@ -28,4 +28,16 @@ data class BenchmarkResult<T>(
             }
         }
 
+
+    val stdDevMs: Double
+        get() {
+            val mean = meanMs
+
+            val variance = timesMs.sumOf { time ->
+                (time - mean) * (time - mean)
+            } / timesMs.size
+
+            return kotlin.math.sqrt(variance)
+        }
+
 }

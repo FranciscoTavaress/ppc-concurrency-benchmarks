@@ -4,11 +4,12 @@ package runners
 import kotlinx.coroutines.*
 import workloads.CpuWorkload
 import workloads.IoWorkload
+import workloads.MixedWorkload
 
 object CoroutineRunner {
 
     /** Counts primes across chunks covering [start, end). */
-    fun execute(
+    fun executeCpu(
         start: Int,
         end: Int,
         taskCount: Int,
@@ -42,7 +43,6 @@ object CoroutineRunner {
     }
 
 
-
     fun executeIo(
         taskCount: Int,
         workerCount: Int
@@ -67,5 +67,28 @@ object CoroutineRunner {
 
         tasks.awaitAll().sum()
     }
+
+
+    fun executeMixed(
+        sequence: String,
+        k: Int,
+        taskCount: Int,
+        workerCount: Int
+    ): Int = runBlocking {
+        require(taskCount > 0)
+        require(workerCount > 0)
+
+        val dispatcher =
+            Dispatchers.Default.limitedParallelism(workerCount)
+
+        val tasks = (0 until taskCount).map {
+            async(dispatcher) {
+                MixedWorkload.executeAsync(sequence, k)
+            }
+        }
+
+        tasks.awaitAll().sum()
+    }
+
 
 }

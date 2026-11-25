@@ -2,11 +2,12 @@ package runners
 
 import workloads.CpuWorkload
 import workloads.IoWorkload
+import workloads.MixedWorkload
 
 object SequentialRunner {
 
     /** Counts primes across chunks covering [start, end). */
-    fun execute(
+    fun executeCpu(
         start: Int,
         end: Int,
         taskCount: Int
@@ -52,5 +53,21 @@ object SequentialRunner {
         }
 
         return completedRequests
+    }
+
+    fun executeMixed(
+        sequence: String,
+        k: Int,
+        taskCount: Int
+    ): Int {
+        require(taskCount > 0)
+
+        var total = 0
+
+        repeat(taskCount) {
+            total += MixedWorkload.execute(sequence, k)
+        }
+
+        return total
     }
 }
