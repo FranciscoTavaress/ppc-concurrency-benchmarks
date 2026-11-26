@@ -42,6 +42,13 @@ tasks.register("writeMemoryClasspath") {
         output.parentFile.mkdirs()
         output.writeText(classpath)
 
+        // Expose the same toolchain to the PowerShell launchers; do not depend on PATH.
+        val launcher = javaToolchains.launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(26))
+        }.get()
+        layout.buildDirectory.file("java-executable.txt").get().asFile
+            .writeText(launcher.executablePath.asFile.absolutePath)
+
         println("Classpath saved to: ${output.absolutePath}")
     }
 }

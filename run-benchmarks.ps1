@@ -48,18 +48,9 @@ $models = @(
     "COROUTINES"
 )
 
-# Prepare classpath
-Write-Host "Preparing benchmark..." -ForegroundColor Cyan
-
-& .\gradlew.bat writeMemoryClasspath --quiet
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Gradle build failed"
-}
-
-$classpath = (
-    Get-Content "build\memory-classpath.txt" -Raw
-).Trim()
+. (Join-Path $PSScriptRoot 'scripts\benchmark-runtime.ps1')
+$runtime = Initialize-BenchmarkRuntime -RepositoryRoot $PSScriptRoot
+$classpath = $runtime.Classpath
 
 # Check external HTTP server for IO and MIXED
 if ($Workload -in @("IO", "MIXED")) {
@@ -167,7 +158,7 @@ for ($rep = 1; $rep -le $Repetitions; $rep++) {
         Write-Host "Run $rep | $Workload | $model | tasks=$tasks"
 
         # Start a fresh JVM
-        $output = & java `
+        $output = & $runtime.Java `
             --enable-native-access=ALL-UNNAMED `
             -cp $classpath `
             MainKt `
