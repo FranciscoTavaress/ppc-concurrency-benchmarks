@@ -1,12 +1,14 @@
 %%
-%% Final PPC paper based on the official DI/FCUL template.
-%% Maximum: five pages of content plus up to two pages of references.
-%% Preserve the official class options, margins, font size and spacing.
+%% Artigo final PPC baseado no template oficial DI/FCUL.
+%% Limite: oito páginas de conteúdo científico e até duas de referências;
+%% máximo de dez páginas no total, sem obrigação de preencher o limite.
+%% Preservar as opções da classe, margens, corpo de letra e espaçamento.
 %%
 \documentclass[sigplan]{acmart}
-\settopmatter{printacmref=false} % Removes citation information below abstract
-\renewcommand\footnotetextcopyrightpermission[1]{} % removes footnote with conference information in first column
+\settopmatter{printacmref=false} % Mantém a configuração do template fornecido
+\renewcommand\footnotetextcopyrightpermission[1]{}
 \usepackage{array}
+\usepackage[portuguese]{babel}
 
 \begin{document}
 
@@ -22,421 +24,318 @@
 \email{fc68018@alunos.ciencias.ulisboa.pt}
 
 \begin{abstract}
-Concurrency strategies require evaluation across workloads because processing and waiting impose different resource demands. We compare sequential execution, JVM platform threads, a fixed thread pool, and Kotlin Coroutines using CPU-bound prime counting, local HTTP requests, and mixed tasks combining DNA processing with HTTP waiting. Each configuration uses eight independent JVM executions, with warm-up, repeated measurements, and statistical analysis of JVM mean times. We also examine CPU task granularity, strong scaling, and peak process working set. Pool and Coroutines showed close CPU times in the selected comparison, as did Threads and Coroutines for 100 HTTP requests; neither contrast was statistically significant, which does not establish equivalence. With eight mixed tasks and four configured CPU workers, Coroutines reduced mean time by 24.03\% relative to Pool. Threads was faster in that configuration but used eight platform threads. Overall, no model was universally fastest across the tested configurations: performance depended on workload and implemented concurrency policy.
+  A escolha de um modelo de concorrência depende do tipo de tarefas executadas e dos recursos disponíveis. Este estudo compara quatro modelos de execução na JVM: Sequential, Threads, Pool e Kotlin Coroutines. Foram analisados três tipos de workloads: CPU-bound, através da contagem de números primos; I/O-bound, através de pedidos HTTP; e Mixed, combinando processamento de sequências de DNA com pedidos HTTP.
 
+  Foram avaliados o tempo de execução, a granularidade das tarefas, a escalabilidade, o throughput e o pico de memória do processo (\textit{working set}). Cada configuração foi executada em oito processos JVM independentes, com períodos de warm-up e análise estatística dos resultados.
+
+  Nas tarefas CPU-bound, Pool e Coroutines apresentaram tempos semelhantes na configuração analisada. O mesmo aconteceu entre Threads e Coroutines com 100 pedidos HTTP. Em ambos os casos, as diferenças não foram estatisticamente significativas. No workload Mixed, com oito tarefas, Coroutines reduziu o tempo médio de execução em 24,03\% relativamente a Pool, sendo esta diferença estatisticamente significativa. Contudo, Threads apresentou o menor tempo nessa configuração, utilizando oito platform threads, enquanto Pool e Coroutines estavam configurados com quatro workers.
+
+  Os resultados mostram que o desempenho depende do tipo de workload e da forma como cada modelo utiliza os recursos disponíveis, não permitindo identificar um modelo que seja sempre superior.
 \end{abstract}
 
-\pagestyle{plain} % removes running headers
+\pagestyle{plain}
 \maketitle
 
-\section{Introduction}
+\section{Introdução}
 \label{sec:introduction}
-Choosing a concurrency strategy requires understanding both the work to be
-performed and the resources available. CPU-intensive computation benefits
-from parallel execution, whereas I/O-intensive tasks spend substantial time
-waiting. A strategy that improves one workload may offer little advantage
-for another, particularly when processing and waiting occur within the same
-task. Empirical evaluation is therefore needed to assess execution time,
-scalability, and resource use under explicit concurrency policies.
+A programação concorrente permite que várias tarefas avancem durante o mesmo período de tempo, enquanto o paralelismo permite executar várias tarefas simultaneamente em diferentes núcleos do processador. A escolha de um modelo de concorrência adequado depende principalmente do tipo de trabalho que se pretende realizar.
 
-JVM platform threads are scheduled by the operating system.
-Fixed thread pools reuse a bounded set of workers to execute queued
-tasks~\cite{goetz2006concurrency}. Kotlin Coroutines provide suspendable
-computations that can release workers while awaiting asynchronous
-operations~\cite{elizarov2021coroutines}. These abstractions differ in
-scheduling, blocking behaviour, and concurrency limits; the same worker
-setting need not imply the same number of outstanding operations.
-Consequently, results obtained for one workload or implementation should
-not automatically be generalised to other settings.
+Em tarefas CPU-bound, o objetivo é aproveitar vários núcleos para reduzir o tempo de processamento. No entanto, dividir o trabalho entre várias threads também introduz custos de criação, escalonamento e sincronização. Em tarefas I/O-bound, grande parte do tempo é passado à espera de operações, como pedidos HTTP. Nestes casos, executar outras tarefas enquanto se espera por uma resposta pode melhorar o desempenho. Já as tarefas Mixed combinam processamento CPU com períodos de espera por I/O, tornando importante a forma como cada modelo gere os recursos disponíveis.
 
-We present an original experimental comparison of Sequential, platform
-Threads, a fixed Pool, and Coroutines using reproducible Kotlin/JVM benchmarks
-for CPU-bound, I/O-bound, and mixed CPU+I/O work. Our contribution is a common
-experimental framework and dataset documenting these implementations under
-specified configurations, rather than a new concurrency mechanism or a
-universal ranking. We examine CPU task granularity and strong scaling, varying
-HTTP request counts, and tasks combining DNA processing with HTTP waiting.
-Independent JVM executions support timing and process-memory summaries and
-selected statistical comparisons.
+Na JVM, as platform threads permitem executar tarefas concorrentes, enquanto os thread pools reutilizam um conjunto de threads para evitar a criação constante de novas threads~\cite{goetz2006java}. As Kotlin Coroutines permitem executar várias tarefas concorrentes sem necessitar de uma thread dedicada a cada uma. Quando uma coroutine suspende durante uma operação assíncrona, a thread que a estava a executar pode ser reutilizada para outras tarefas. Isto permite gerir muitas operações concorrentes com relativamente poucas threads, reduzindo potencialmente os custos associados à criação e gestão de threads~\cite{elizarov2021kotlin}.
 
-\subsection{Research Questions}
+
+Estas diferenças são particularmente importantes quando comparamos modelos com limites de execução distintos. Por exemplo, um thread pool com quatro workers e pedidos HTTP bloqueantes consegue processar até quatro tarefas em simultâneo. Já as Kotlin Coroutines podem manter vários pedidos HTTP pendentes, mesmo quando o dispatcher está limitado a quatro workers. Assim, utilizar o mesmo valor de \texttt{workerCount} não significa necessariamente que os modelos utilizem os mesmos recursos.
+
+Neste trabalho, comparamos quatro modelos de execução na JVM: Sequential, Threads, Pool e Coroutines. Para isso, desenvolvemos benchmarks para três tipos de workloads: CPU-bound, I/O-bound e Mixed. Avaliamos os tempos de execução, a escalabilidade, o throughput e o pico de memória do processo, utilizando uma metodologia comum de recolha e análise dos resultados.
+
+O objetivo é compreender como o desempenho varia com o tipo de tarefa e a configuração utilizada, identificando as vantagens e limitações de cada implementação. O objetivo não é identificar um modelo universalmente superior, mas compreender as diferenças de desempenho nas configurações estudadas.
+
+
+\subsection{Questões de investigação}
 \label{sec:research-questions}
-\noindent\textbf{RQ1---CPU-bound.} How do CPU execution times change across
-models with task granularity at fixed total work, and how do Pool and
-Coroutines scale with worker count?
+\noindent\textbf{RQ1---CPU-bound.} Como varia o tempo de execução entre modelos quando se altera a granularidade das tarefas, mantendo o trabalho total fixo, e como escalam Pool e Coroutines com o número de workers?
 
-\noindent\textbf{RQ2---I/O-bound.} How do execution time and throughput change as
-  HTTP request count increases under each model's concurrency policy?
+\noindent\textbf{RQ2---I/O-bound.} Como variam o tempo de execução e o throughput com o número de pedidos HTTP, sob a política de concorrência de cada modelo?
 
-\noindent\textbf{RQ3---Mixed.} How does relative model performance vary with task
-  count when each task combines CPU processing with an HTTP wait?
+\noindent\textbf{RQ3---Mixed.} Como varia o desempenho relativo dos modelos com o número de tarefas quando cada tarefa combina processamento CPU com espera por um pedido HTTP?
 
-Related Work provides context; Methodology defines the experiments and
-analysis. Results and Discussion address these questions, followed by
-Threats to Validity and Conclusion and Future Work.
+As secções seguintes apresentam os trabalhos relacionados, a metodologia utilizada, os resultados obtidos e a respetiva discussão. Por fim, são apresentadas as limitações do estudo e as principais conclusões.
 
-
-\section{Related Work}
+\section{Trabalho relacionado}
 \label{sec:related-work}
-\noindent\textbf{JVM concurrency models.}
-Goetz et al.~\cite{goetz2006concurrency} describe task execution with threads
-and executors, including the costs of thread creation and scheduling and the
-reuse of workers through pools. Elizarov et al.~\cite{elizarov2021coroutines}
-present Kotlin's coroutine design for asynchronous computation. The official
-Kotlin guide~\cite{kotlinCoroutinesGuide} documents the library abstractions:
-suspension can release a worker rather than block it while waiting. However,
-the API documentation specifies that \texttt{limitedParallelism} bounds
-simultaneous execution, not the number of concurrent
-coroutines~\cite{kotlinLimitedParallelism}. Consequently, equal worker settings
-need not imply equal numbers of outstanding I/O operations.
 
-\noindent\textbf{Previous empirical comparisons.}
-Grabowiec et al.~\cite{grabowiec2024io} compare platform threads, fixed thread
-pools, and coroutines on the \emph{IO} and
-\emph{Default} dispatchers. Their workloads comprise 1\,MB file read/write operations and requests
-to a locally hosted REST API. They additionally evaluate virtual threads for
-file I/O, excluding them from the HTTP scenario because of client-library
-constraints. In their experiments, IO-dispatcher coroutines achieved the lowest
-HTTP times, whereas the thread pool was fastest for file processing; platform
-threads were slowest in both scenarios. These findings concern their
-implementations and workloads. Our study complements this I/O-focused evidence
-by comparing a sequential baseline, platform threads, a fixed pool, and
-coroutines across CPU-bound, I/O-bound, and mixed CPU+I/O workloads, with task
-granularity and strong scaling experiments for CPU work. We do not evaluate
-virtual threads or replicate their implementations; our asynchronous HTTP and
-dispatcher choices also differ.
+\noindent\textbf{Modelos de concorrência na JVM.}
+Goetz et al.~\cite{goetz2006concurrency} explicam o funcionamento das threads e dos executors na JVM, incluindo as vantagens de reutilizar threads através de pools e os custos associados à sua criação e gestão. Elizarov et al.~\cite{elizarov2021coroutines} descrevem o funcionamento das Kotlin Coroutines, que permitem suspender tarefas durante operações assíncronas. A documentação oficial do Kotlin apresenta exemplos e explica as funcionalidades desta biblioteca~\cite{kotlinCoroutinesGuide}. Em particular, \texttt{limitedParallelism} limita o número de coroutines que podem estar em execução simultaneamente num determinado dispatcher, mas não o número de coroutines suspensas~\cite{kotlinLimitedParallelism}. Esta diferença é importante quando existem operações I/O.
 
-\noindent\textbf{Performance evaluation methodology.}
-Georges et al.~\cite{georges2007evaluation} identify JIT compilation, garbage
-collection, and scheduling as sources of variability in Java measurements and
-advocate statistically rigorous evaluation of startup and steady-state
-performance. Their work motivates separating warm-up from measurement,
-repeating JVM executions, and reporting uncertainty rather than relying on
-isolated timings. Amdahl's analysis~\cite{amdahl1967validity} provides a framework
-for interpreting the limits imposed by sequential work when scaling a
-fixed-size computation; it does not predict the relative performance of
-concurrency libraries.
+\noindent\textbf{Comparações experimentais anteriores.}
+Grabowiec et al.~\cite{grabowiec2024io} compararam threads tradicionais, thread pools e coroutines em operações I/O. Os testes incluíram leitura e escrita de ficheiros de 1\,MB e pedidos HTTP a um servidor local. Também analisaram virtual threads nas operações com ficheiros, mas não nos pedidos HTTP, devido a limitações da biblioteca utilizada.
 
-\section{Methodology}
+Nos resultados desse estudo, as coroutines com o dispatcher \texttt{IO} foram mais rápidas nos pedidos HTTP, enquanto o thread pool apresentou os melhores tempos nas operações com ficheiros. As threads tradicionais foram as mais lentas nos dois cenários. No entanto, estes resultados dependem das implementações e configurações utilizadas.
+
+O nosso projeto complementa esse estudo ao incluir também tarefas CPU-bound e Mixed, além de analisar a granularidade das tarefas e a escalabilidade com diferentes números de workers. Utilizamos ainda uma implementação de HTTP assíncrono e uma configuração de dispatcher diferente, pelo que os resultados não são diretamente equivalentes.
+
+\noindent\textbf{Metodologia de avaliação.}
+Georges et al.~\cite{georges2007evaluation} explicam que fatores como a compilação JIT, o garbage collector e o escalonamento das threads podem influenciar os resultados de benchmarks Java. Por esse motivo, recomendam repetir as experiências e analisar a variabilidade dos tempos de execução. No nosso projeto, seguimos esta preocupação através de períodos de warm-up e de várias execuções independentes da JVM, embora isso não garanta que o desempenho tenha estabilizado completamente.
+
+Por fim, a Lei de Amdahl~\cite{amdahl1967validity} explica porque é que aumentar o número de processadores não produz necessariamente uma melhoria proporcional no desempenho. Este princípio ajuda-nos a interpretar os resultados de escalabilidade das tarefas CPU-bound.
+
+\section{Metodologia}
 \label{sec:methodology}
-\subsection{Execution Models}
-Sequential executes all tasks on the calling thread. Threads creates one
-platform thread per task and joins all threads. Pool creates a fixed thread pool with $w$ workers, specified by
-\texttt{workerCount}. Coroutines uses the default dispatcher with
-\texttt{limitedParallelism(w)}, limiting simultaneous CPU execution, and
-uses \texttt{sendAsync()} with suspending \texttt{await()} for HTTP operations.
-The other models use blocking HTTP calls. Thus, $w$ is ignored by Sequential
-and Threads, while suspended coroutines can have more than $w$ requests in
-flight: equal worker settings do not imply equal I/O concurrency.
-
-\subsection{Workloads}
-CPU counts primes by trial division in $[0,1\,000\,001)$, partitioned into
-contiguous, non-overlapping half-open intervals. Sequential processes the same
-chunks serially. Changing task count preserves the total search interval,
-although equally sized chunks need not have equal computational cost.
-I/O issues one GET per task to \texttt{127.0.0.1:8080/work}. A separate server
-JVM uses virtual threads and sleeps for 100\,ms per request before returning
-\texttt{OK}; this delay does not include HTTP overhead. Each client JVM reuses
-one HTTP client and request object.
-
-Each Mixed task counts overlapping 6-mers over the entire four-million-base
-DNA sequence, then issues one HTTP request. The sequence is generated once
-per JVM, before warm-up, using seed 42, and shared read-only across tasks and
-iterations. Each task constructs its own frequency map and substrings.
-Unlike CPU partitioning, increasing task count increases total work in I/O
-and Mixed.
-
-\subsection{Experimental Setup and Measurement}
-The machine has an Intel Core i5-12600KF (six P-cores, four E-cores, 16 logical
-processors), 32\,GiB installed RAM, and Windows 11 Pro. The project targets
-JDK~26, uses Kotlin~2.4.20 and kotlinx.coroutines~1.11.0, and builds with
-Gradle~9.6.0. The campaigns used OpenJDK~26.0.1.
-
-Each configuration and repetition runs in a fresh client JVM. Warm-up
-iterations precede timed iterations in that same JVM; fixed warm-up counts
-do not establish steady state. Elapsed time uses \texttt{System.nanoTime()}
-around a complete runner invocation, including task creation, thread or pool setup where applicable, execution, waiting, and aggregation.
-DNA generation and JVM startup are outside this interval.
-Every warm-up and measurement checks the aggregate result: 78\,498 primes,
-the requested number of successful HTTP operations, or
-$(4\,000\,000-6+1)\,\texttt{taskCount}$ Mixed windows. HTTP status and response
-body are also checked; the Mixed check validates the total window count,
-not every frequency independently.
-
-JNA/Win32 \texttt{GetProcessMemoryInfo} provides the client's historical peak
-process working set, read after measurement. This is not heap usage or an
-iteration-local peak: it can include startup and warm-up and excludes the
-separate server process.
-
-\subsection{Experimental Design}
-The definitive \texttt{PPC-FINAL-V1} campaigns cover CPU granularity
-(4, 16, 32 tasks; four workers), CPU strong scaling (32 tasks; 1, 2, 4, 8
-workers), I/O (10, 50, 100 tasks; four workers), and Mixed (2, 4, 8 tasks;
-four workers). Every model--configuration combination has eight independent
-JVM executions. This fixed replication budget covers the full configuration
-grid; uncertainty intervals are reported without claiming a specified
-statistical power. CPU uses five warm-ups and ten measurements per JVM; I/O
-and Mixed use three and five, respectively.
-The PowerShell driver randomly permutes all task-count/model combinations
-within each repetition. Worker counts belong to separate campaigns, so this
-does not randomise their ordering or eliminate cross-campaign drift; the
-permutation seed is not recorded. Completed CSVs are checked against their
-manifests for matching run identifiers, metadata, configuration grids, and
-complete iteration sequences.
-
-\subsection{Statistical Analysis}
-One arithmetic mean time per JVM is the statistical observation; internal
-iterations are not independent samples. We report the mean and sample
-standard deviation across JVMs, with 95\% Student-$t$ confidence intervals
-for mean time~\cite{georges2007evaluation}. Peak memory is summarised across
-JVMs. Speedup is the corresponding Sequential mean divided by the model
-mean at the same workload, task count, and worker setting. CPU parallel
-efficiency is speedup divided by $w$, only for Pool and Coroutines. I/O
-throughput is computed per JVM as requests divided by mean elapsed seconds.
-
-Selected time contrasts compare Coroutines against Pool (CPU, 32 tasks;
-Mixed, eight tasks) and Threads (I/O, 100 tasks), all at four workers.
-Absolute and percentage mean differences use 95\% percentile bootstrap
-intervals with 50\,000 independent resamples within each model (seed 42).
-Repetition labels are not paired, and intervals are per contrast without
-simultaneous-coverage adjustment. Cliff's delta is reported descriptively as
-$P(B>A)-P(B<A)$ over JVM means, where $B$ denotes Coroutines; negative
-differences and delta favour Coroutines. For these contrasts, an exact bilateral permutation test compares eight independent
-JVM means per group, enumerating all 12\,870 group allocations. It assumes
-exchangeable labels under the null; equality of means alone does not ensure
-this assumption. Holm adjustment controls the family-wise error rate at 0.05
-for the three selected comparisons.
-
-
-\section{Results}
-\label{sec:results}
-All results use \texttt{PPC-FINAL-V1}. Times are means of eight independent
-JVM means; plotted time whiskers represent one sample standard deviation
-across JVMs.
-
-\subsection{CPU: Granularity and Strong Scaling}
-With four workers and fixed total work, increasing the number of CPU tasks
-from 4 to 16 to 32 reduced Pool time from 30.11 to 25.62 to 24.67\,ms;
-Coroutines took 30.52, 25.33, and 24.57\,ms. Sequential remained between
-85.12 and 85.86\,ms. Threads decreased from 29.81 to 15.17 to 13.29\,ms,
-but creates one platform thread per task rather than obeying the four-worker
-limit.
-
-Figure~\ref{fig:cpu-speedup} shows the separate strong-scaling campaigns
-with 32 tasks. From one to eight workers, Pool time decreased from 85.94
-to 15.33\,ms and Coroutines from 85.93 to 16.08\,ms. At two, four, and eight
-workers, their speedups were respectively 1.89/1.92, 3.45/3.45, and
-5.58/5.33 (Pool/Coroutines), relative to each campaign's matching Sequential
-baseline. Efficiency declined from approximately 99\% at one worker to
-70\%/67\% at eight. The four-worker scaling campaign is distinct from the
-granularity campaign used for the statistical CPU contrast below.
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\columnwidth]{figures/cpu-speedup.pdf}
-  \caption{CPU strong scaling, 32 tasks. Speedup uses each campaign's
-  Sequential mean; the dashed line denotes ideal linear speedup.}
-  \Description{Pool and Coroutines speedups at one, two, four, and eight workers remain below the ideal linear reference.}
-  \label{fig:cpu-speedup}
-\end{figure}
-
-\subsection{I/O and Mixed Workloads}
-Figure~\ref{fig:io-time} shows I/O time on a logarithmic axis. For 10, 50,
-and 100 requests, Sequential took 1030, 5111, and 10\,253\,ms; Pool took
-313, 1335, and 2555\,ms. Threads remained at 109, 114, and 116\,ms, and
-Coroutines at 112, 114, and 118\,ms. These are comparisons of the
-implemented strategies, with different limits on outstanding requests,
-rather than equal thread counts.
-Mean per-JVM throughput at 100 requests was 9.75 requests/s for Sequential,
-39.14 for Pool, 862.56 for Threads, and 846.13 for Coroutines.
-From 10 to 100 requests, throughput stayed near 9.7--9.8 requests/s for
-Sequential, increased from 32.00 to 39.14 for Pool, and rose from
-91.75/89.63 to 862.56/846.13 for Threads/Coroutines.
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\columnwidth]{figures/io-time.pdf}
-  \caption{I/O elapsed time for 10--100 requests (logarithmic vertical
-  axis). Worker setting: four; whiskers: $\pm1$ SD across eight JVMs.}
-  \Description{Logarithmic time plot: Sequential and Pool times rise with request count, while Threads and Coroutines remain near 100 milliseconds. Error whiskers show one standard deviation across JVMs.}
-  \label{fig:io-time}
-\end{figure}
-
-For Mixed, total work increases with task count
-(Figure~\ref{fig:mixed-time}). At two tasks, concurrent-model means ranged
-from 209.86 to 213.21\,ms, versus 412.77\,ms Sequential. At four tasks,
-Coroutines, Pool, and Threads took 225.01, 233.35, and 236.33\,ms,
-respectively, versus 813.17\,ms Sequential. At eight tasks, Threads was
-fastest at 276.79\,ms, followed by Coroutines (328.01\,ms), Pool
-(431.77\,ms), and Sequential (1621.14\,ms). Here Threads uses eight
-platform threads, while Pool and Coroutines have four workers for CPU
-execution.
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\columnwidth]{figures/mixed-time.pdf}
-  \caption{Mixed elapsed time as total work increases with task count.
-  Worker setting: four; whiskers: $\pm1$ SD across eight JVMs.}
-  \Description{Mixed times for two, four, and eight tasks. At eight tasks, Threads has the lowest mean, followed by Coroutines, Pool, and Sequential. Error whiskers show one standard deviation across JVMs.}
-  \label{fig:mixed-time}
-\end{figure}
-
-\subsection{Statistical Contrasts and Memory}
-Table~\ref{tab:contrasts} reports Coroutines minus comparator differences,
-normalised by the comparator mean. The exact bilateral permutation test
-uses the difference of JVM means and enumerates all 12\,870 allocations of
-eight observations per model, assuming exchangeable labels under the null.
-Exact enumeration is feasible at this sample size and avoids a normality
-assumption. Holm adjustment covers the three selected contrasts. Bootstrap intervals
-use 50\,000 independent resamples per model and are per-contrast,
-unadjusted intervals; Cliff's delta is descriptive.
+\subsection{Modelos de execução e políticas de concorrência}
+Designam-se por $q$ o número de tarefas, \texttt{taskCount}, e por $w$ o parâmetro \texttt{workerCount}. Os quatro modelos executam o mesmo trabalho lógico para cada configuração. A Tabela~\ref{tab:modelos} resume como as tarefas ocupam recursos e esperam pelo I/O.
 
 \begin{table}[htbp]
   \centering
-  \caption{Selected contrasts: eight JVMs per model, four workers.
-  Comparators: Pool (CPU, 32 tasks), Threads (I/O, 100 tasks), and Pool
-  (Mixed, eight tasks). Negative differences and $\delta$ favour Coroutines.
-  CIs are 95\% percentile bootstrap intervals; $p_{\mathrm{H}}$ is Holm-adjusted.}
-  \label{tab:contrasts}
-  \begin{tabular}{lrrr}
+  \caption{Políticas dos modelos implementados. O limite $w$ não representa a contagem total de threads da JVM.}
+  \label{tab:modelos}
+  \begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.70\columnwidth}@{}}
     \toprule
-    Workload & \shortstack{Difference (\%)\\{}[95\% CI]} & $p_{\mathrm{H}}$ & Cliff's $\delta$ \\
+    Modelo & Execução e espera por HTTP \\
     \midrule
-    CPU & \shortstack[r]{$-0.40$\\$[-1.19,\,+0.60]$} & 0.478943 & $-0.500$ \\
-    I/O & \shortstack[r]{$+2.00$\\$[-0.86,\,+5.10]$} & 0.473349 & $+0.21875$ \\
-    Mixed & \shortstack[r]{$-24.03$\\$[-25.04,\,-23.06]$} & 0.0004662 & $-1.000$ \\
+    Sequential & Uma tarefa de cada vez na thread chamadora; HTTP bloqueante; ignora $w$. \\
+    Threads & Uma platform thread por tarefa; cada uma pode bloquear no seu pedido; ignora $w$. \\
+    Pool & Thread pool fixo com $w$ workers; tarefas excedentes ficam em fila; HTTP ocupa um worker. \\
+    Coroutines & Dispatcher partilhado; execução limitada a $w$; HTTP assíncrono com suspensão. \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Only the Mixed contrast is significant at family-wise level 0.05: its mean
-time is 24.03\% lower for Coroutines than Pool. CPU and I/O contrasts do not
-reach significance; this does not establish equivalence. The Mixed test
-compares Coroutines with Pool, not with the faster observed Threads model.
+Threads inicia as $q$ threads e aguarda todas com \texttt{join()}; os resultados são agregados depois dessa espera. Pool utiliza \texttt{ExecutorService}, submete as tarefas com \texttt{invokeAll()} e obtém os resultados através dos futures. Coroutines cria tarefas com \texttt{async} e aguarda-as com \texttt{awaitAll()} no âmbito de \texttt{runBlocking}. Os runners propagam falhas ao chamador em vez de aceitar silenciosamente um resultado parcial.
 
-Mean peak process working set in Mixed with eight tasks was 834\,MiB for
-Sequential, 2412\,MiB for Threads, 2407\,MiB for Pool, and 2413\,MiB for
-Coroutines. In I/O with 100 requests, Threads and Coroutines both averaged
-approximately 166\,MiB. These are historical peaks of the client process working set, not Java heap sizes or memory attributable to individual threads or
-coroutines.
+Coroutines usa uma vista de \texttt{Dispatchers.Default} criada por \texttt{limitedParallelism(w)}. O valor $w$ limita a execução ativa nessa vista, sujeito à capacidade do dispatcher subjacente. Uma coroutine suspensa à espera de HTTP não ocupa esse limite como um worker bloqueado. Assim, podem existir mais de $w$ pedidos pendentes. As threads internas do cliente HTTP e outros recursos da JVM não são contabilizados por este parâmetro.  Assim, os modelos são comparados nas configurações implementadas, que não utilizam necessariamente os mesmos recursos nem os mesmos limites de concorrência.
 
 
-\section{Discussion}
+\subsection{Workloads e validação funcional}
+\noindent\textbf{CPU-bound.}
+Conta números primos por divisões sucessivas no intervalo semiaberto $[0,1\,000\,001)$. Um candidato inferior a dois é rejeitado; os restantes são testados até à raiz quadrada ou até se encontrar um divisor. Para $N=1\,000\,001$, a tarefa $i$, com $0\leq i<q$, recebe
+\[
+  \left[\left\lfloor\frac{iN}{q}\right\rfloor,
+        \left\lfloor\frac{(i+1)N}{q}\right\rfloor\right).
+\]
+Os intervalos são contíguos, sem sobreposições ou lacunas. Sequential percorre os mesmos chunks de forma serial. Aumentar $q$ mantém o trabalho lógico total, mas muda a granularidade; intervalos com o mesmo número de candidatos não têm necessariamente igual custo de cálculo. A soma é consumida e verificada em cada execução, exigindo 78\,498 primos. Não se mede uma computação cujo resultado seja simplesmente descartado.
+
+\noindent\textbf{I/O-bound.}
+Cada tarefa envia um pedido HTTP GET para o endpoint local \texttt{127.0.0.1:8080/}\allowbreak\texttt{work}. O servidor corre numa JVM separada, com virtual threads.
+
+A espera é simulada com \texttt{Thread.sleep(100)}, antes da resposta com estado 200 e corpo \texttt{OK}. Os 100\,ms simulam espera no servidor; não incluem os custos adicionais de HTTP e escalonamento. Não se trata de uma transferência de grande volume de dados nem de uma rede remota. Cada JVM cliente reutiliza um \texttt{HttpClient} e um objeto de pedido, com timeout de dez segundos. Sequential, Threads e Pool usam \texttt{send}; Coroutines usa \texttt{sendAsync} e espera suspensa pelo resultado~\cite{java26HttpClient}. O estado e o corpo de cada resposta são verificados.
+
+\noindent\textbf{Mixed CPU+I/O.}
+Cada tarefa realiza duas operações: primeiro, processa uma sequência de DNA com quatro milhões de bases, contando a frequência de sequências de seis caracteres (6-mers); depois, envia um pedido HTTP ao servidor local, tal como no workload I/O-bound.  A sequência de DNA é gerada uma única vez por processo JVM e partilhada entre as tarefas apenas para leitura. Cada tarefa processa a sequência completa de forma independente, pelo que aumentar o número de tarefas também aumenta a quantidade total de trabalho realizado.  Para garantir que o processamento foi executado, verificamos em cada execução se o número total de sequências de seis caracteres contabilizadas corresponde ao valor esperado.
+
+A distinção de escala é essencial: em CPU, $q$ divide um problema fixo; em I/O e Mixed, cada tarefa acrescenta uma operação completa, aumentando o trabalho total. Comparar tempos ao longo de $q$ tem, por isso, significados diferentes nestes workloads.
+
+
+\subsection{Ambiente experimental}
+
+Os benchmarks foram executados num computador com processador Intel Core i5-12600KF, com seis núcleos de desempenho (P-cores) e quatro núcleos de eficiência (E-cores), num total de 16 processadores lógicos. O sistema tinha 32 GiB de RAM e utilizava Windows 11 Pro.
+
+Foi utilizado OpenJDK 26.0.1, com Kotlin 2.4.20, \texttt{kotlinx.\allowbreak coroutines} 1.11.0, JNA 5.17.0 e Gradle 9.6.0. A análise dos resultados foi realizada em Python 3.12, com as dependências indicadas no ficheiro \texttt{requirements.txt}.
+
+Os ficheiros das experiências guardam as configurações utilizadas, mas não incluem todos os detalhes do ambiente nem a versão exata do código identificada por um commit Git. Esta é uma limitação na documentação das experiências originais.
+
+\subsection{Medição e recolha de dados}
+
+Cada experiência é executada num novo processo JVM. Antes de medir os tempos, são realizadas várias iterações de warm-up, para reduzir os efeitos iniciais da JVM. Tanto no warm-up como nas medições, os resultados são verificados para garantir que as tarefas foram executadas corretamente. A inicialização da JVM e a geração da sequência de DNA não são incluídas nos tempos medidos.
+
+O tempo de execução é medido com \texttt{System.nanoTime()}, registando o instante antes e depois da execução das tarefas. A medição inclui a criação e gestão das tarefas, o seu processamento e a espera pela conclusão. No modelo Pool, também inclui a criação do thread pool em cada execução. Já o modelo Coroutines reutiliza um dispatcher partilhado. Esta diferença deve ser considerada ao comparar os tempos dos dois modelos.
+
+O consumo de memória é medido através de JNA, utilizando as funcionalidades do Windows. Registamos o valor inicial e o pico de memória física utilizada pelo processo cliente (\textit{working set}). Este máximo pode incluir memória utilizada antes das medições, como durante a inicialização ou o warm-up. Por isso, não representa apenas a memória das tarefas nem permite determinar o consumo individual de cada thread ou coroutine. A memória do servidor HTTP não é incluída.
+
+Os resultados são guardados em ficheiros CSV, com os tempos de execução (\texttt{timings.csv}) e os valores de memória (\texttt{memory.csv}). Cada campanha inclui também um ficheiro \texttt{campaign.json}, que descreve as configurações utilizadas, e um ficheiro \texttt{COMPLETED.txt}, que indica que a campanha terminou. Antes da análise, os dados são verificados para detetar execuções incompletas ou inconsistências.
+
+\subsection{Desenho experimental e reprodutibilidade}
+As sete campanhas definitivas seguem \texttt{PPC-FINAL-V1} e a grelha da Tabela~\ref{tab:campanhas}. Todas incluem os quatro modelos e oito JVMs independentes por combinação de modelo e configuração: 416 JVMs e 3\,200 iterações medidas no total. O orçamento fixo de oito repetições cobre a grelha experimental, sem alegar uma potência estatística previamente garantida.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Configurações definitivas. W/M indica warm-ups/medições por JVM; cada combinação inclui oito JVMs por modelo.}
+  \label{tab:campanhas}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Experiência & Tarefas & Workers & W/M \\
+    \midrule
+    CPU: granularidade & 4, 16, 32 & 4 & 5/10 \\
+    CPU: strong scaling & 32 & 1, 2, 4, 8 & 5/10 \\
+    I/O & 10, 50, 100 & 4 & 3/5 \\
+    Mixed & 2, 4, 8 & 4 & 3/5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Em cada repetição, o driver permuta aleatoriamente todas as combinações de número de tarefas e modelo dessa campanha. O número de workers é fixo dentro de cada campanha; as quatro campanhas de strong scaling foram executadas separadamente. A estratégia reduz efeitos de ordem internos, mas não aleatoriza a ordem das campanhas de workers nem elimina deriva temporal. A semente dessa permutação não foi registada.
+
+As configurações com quatro workers e 32 tarefas CPU aparecem em duas campanhas distintas: granularidade e strong scaling. Os dados não são reunidos como uma única amostra. O contraste estatístico CPU utiliza a campanha de granularidade; o gráfico de strong scaling utiliza a campanha própria de quatro workers, juntamente com as de um, dois e oito.
+
+O repositório inclui código, dependências, manifests, medições e scripts. As comparações finais e figuras selecionam explicitamente as campanhas definitivas; novas execuções exploratórias ficam separadas. A análise pode ser reproduzida a partir dos CSVs sem novos benchmarks. Medições noutro ambiente não têm de reproduzir os mesmos tempos.
+
+\subsection{Análise estatística}
+Se $t_{jr}$ é o tempo da iteração $r$ na JVM $j$, utiliza-se primeiro a média das suas $m$ medições, $x_j=m^{-1}\sum_r t_{jr}$. A unidade estatística é $x_j$, não cada iteração interna. Para cada modelo/configuração, reportam-se a média $\bar{x}$ das oito JVMs e o desvio-padrão amostral $s$, com igual peso por JVM. O intervalo de confiança (IC) de 95\% para o tempo médio é
+\[
+  \bar{x}\;\pm\;t_{0{,}975;\,7}\,\frac{s}{\sqrt{8}}.
+\]
+Esta construção Student-$t$ é aproximada e depende das propriedades da amostra; não transforma oito observações numa estimativa de precisão arbitrária. A memória é igualmente resumida entre JVMs. A distinção entre repetições internas e processos independentes segue a preocupação metodológica de Georges et al.~\cite{georges2007evaluation}.
+
+O speedup é $S=\bar{x}_{\mathrm{Sequential}}/\bar{x}_{\mathrm{modelo}}$, usando a baseline da mesma campanha, workload, número de tarefas e configuração de workers. A eficiência CPU é $E=S/w$, apenas para Pool e Coroutines, onde $w$ tem significado como limite de execução. Para I/O, calcula-se por JVM $q/(x_j/1000)$ pedidos/s, seguindo-se a média entre JVMs. Esta média de rácios não é, em geral, o inverso da média global dos tempos.
+
+Os três contrastes selecionados comparam Coroutines com Pool em CPU (32 tarefas) e Mixed (oito tarefas), e com Threads em I/O (100 pedidos), sempre com quatro workers configurados. Seja $A$ o comparador e $B$ Coroutines. A diferença percentual é
+\[
+  D=100\,\frac{\bar{x}_B-\bar{x}_A}{\bar{x}_A}.
+\]
+Valores negativos favorecem Coroutines. Os ICs dos contrastes absolutos e percentuais são percentis de 50\,000 reamostragens bootstrap independentes dentro de cada modelo, com semente 42. A percentagem é recalculada em cada reamostragem. As etiquetas de repetição não formam pares, e os ICs são individuais, sem ajuste de cobertura simultânea.
+
+Aplica-se um teste de permutação exato bilateral à diferença de médias por JVM, enumerando as $\binom{16}{8}=12\,870$ atribuições possíveis de oito observações por grupo. A convenção bilateral implementada duplica a menor cauda inclusiva, limitada a um. O teste não exige normalidade, mas pressupõe permutabilidade das etiquetas sob a hipótese nula; igualdade de médias, por si só, não garante essa condição. A correção de Holm abrange os três contrastes e controla o erro familiar ao nível $0{,}05$.
+
+Cliff's delta é uma medida descritiva calculada sobre os 64 pares de médias JVM:
+\[
+  \delta=P(B>A)-P(B<A).
+\]
+Um valor negativo indica mais pares favoráveis a Coroutines. Diferença estimada, IC, dimensão do efeito e $p$ ajustado são apresentados conjuntamente, evitando identificar ausência de significância com equivalência ou importância prática com um único limiar estatístico.
+
+\section{Resultados}
+\label{sec:results}
+Os resultados seguintes usam exclusivamente as campanhas definitivas. Os tempos são médias de oito médias JVM; as barras de erro nas figuras temporais representam um desvio-padrão amostral entre JVMs, não ICs. A Tabela~\ref{tab:principais} reúne três configurações de referência. Os restantes pontos são descritos nas subseções seguintes.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tempos médios (ms) nas configurações de referência: CPU com 32 tarefas na campanha de granularidade, I/O com 100 pedidos e Mixed com oito tarefas. Workers configurados: quatro; Threads usa uma platform thread por tarefa.}
+  \label{tab:principais}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Modelo & CPU & I/O & Mixed \\
+    \midrule
+    Sequential & 85,86 & 10\,253,44 & 1\,621,14 \\
+    Threads & 13,29 & 116,01 & 276,79 \\
+    Pool & 24,67 & 2\,554,74 & 431,77 \\
+    Coroutines & 24,57 & 118,32 & 328,01 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{CPU: granularidade e strong scaling}
+Com quatro workers configurados e trabalho total fixo, aumentar o número de tarefas de 4 para 16 e 32 reduziu o tempo de Pool de 30,11 para 25,62 e 24,67\,ms; Coroutines registou 30,52, 25,33 e 24,57\,ms. Sequential manteve-se entre 85,12 e 85,86\,ms. Threads passou de 29,81 para 15,17 e 13,29\,ms, mas criou respetivamente 4, 16 e 32 platform threads. Estes resultados respondem à componente de granularidade da RQ1 sem equiparar o paralelismo autorizado a todos os modelos.
+
+A Figura~\ref{fig:cpu-speedup} apresenta as campanhas próprias de strong scaling com 32 tarefas. Ao passar de um para oito workers, Pool reduziu o tempo de 85,94 para 15,33\,ms e Coroutines de 85,93 para 16,08\,ms. Para dois, quatro e oito workers, os speedups foram, respetivamente, 1,89/1,92, 3,45/3,45 e 5,58/5,33 (Pool/Coroutines), face à baseline Sequential correspondente. A eficiência passou de cerca de 99\% com um worker para 70\%/67\% com oito. A redução do tempo é clara, mas não proporcional ao aumento dos workers.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/cpu-speedup.pdf}
+  \caption{Strong scaling CPU com 32 tarefas. O speedup usa a média Sequential da respetiva campanha; a linha tracejada representa o speedup linear ideal.}
+  \Description{Speedup de Pool e Coroutines para um, dois, quatro e oito workers, sempre inferior à referência linear ideal.}
+  \label{fig:cpu-speedup}
+\end{figure}
+
+\subsection{I/O: tempo de execução e throughput}
+A Figura~\ref{fig:io-time} usa uma escala vertical logarítmica para mostrar as diferenças entre modelos. Para 10, 50 e 100 pedidos, Sequential demorou aproximadamente 1\,030, 5\,111 e 10\,253\,ms; Pool demorou 313, 1\,335 e 2\,555\,ms. Threads registou 109, 114 e 116\,ms, e Coroutines 112, 114 e 118\,ms. Os dois últimos modelos permitiram muitos pedidos pendentes; o resultado não compara quatro threads bloqueantes com apenas quatro pedidos assíncronos.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/io-time.pdf}
+  \caption{Tempo I/O para 10, 50 e 100 pedidos; eixo vertical logarítmico. Workers configurados: quatro. Barras: $\pm1$ desvio-padrão entre oito JVMs.}
+  \Description{Sequential e Pool aumentam o tempo com o número de pedidos. Threads e Coroutines permanecem próximos de cem milissegundos. As barras representam um desvio-padrão entre JVMs.}
+  \label{fig:io-time}
+\end{figure}
+
+Para 100 pedidos, o throughput médio por JVM foi 9,75 pedidos/s em Sequential, 39,14 em Pool, 862,56 em Threads e 846,13 em Coroutines. De 10 para 100 pedidos, Sequential permaneceu próximo de 9,7--9,8 pedidos/s; Pool passou de 32,00 para 39,14. Threads e Coroutines passaram de 91,75/89,63 para 862,56/846,13 pedidos/s. Assim, para a RQ2, o aumento da concorrência permitida manteve tempos próximos de um período de espera HTTP nos dois últimos modelos e elevou o throughput. Isto não implica que a latência de um pedido isolado tenha diminuído na mesma proporção.
+
+\subsection{Mixed: processamento seguido de espera}
+Em Mixed, o aumento do número de tarefas acrescenta trabalho CPU e pedidos HTTP completos (Figura~\ref{fig:mixed-time}). Com duas tarefas, as médias dos modelos concorrentes variaram entre 209,86 e 213,21\,ms, face a 412,77\,ms em Sequential. Com quatro tarefas, Coroutines, Pool e Threads demoraram 225,01, 233,35 e 236,33\,ms, respetivamente, face a 813,17\,ms em Sequential.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/mixed-time.pdf}
+  \caption{Tempo Mixed com trabalho total crescente. Workers configurados: quatro. Barras: $\pm1$ desvio-padrão entre oito JVMs.}
+  \Description{Tempos Mixed com duas, quatro e oito tarefas. Com oito tarefas, Threads apresenta o menor tempo médio, seguido de Coroutines, Pool e Sequential.}
+  \label{fig:mixed-time}
+\end{figure}
+
+Com oito tarefas, Threads registou 276,79\,ms e o menor tempo médio. Coroutines demorou 328,01\,ms, Pool 431,77\,ms e Sequential 1\,621,14\,ms. Nesta configuração, Threads utilizou oito platform threads, enquanto Pool e Coroutines tinham quatro workers configurados para CPU. A resposta descritiva à RQ3 é, portanto, dependente da escala: os modelos concorrentes estavam próximos com duas tarefas, mas separaram-se com oito, sob políticas de recursos diferentes.
+
+\subsection{Contrastes estatísticos e incerteza}
+A Tabela~\ref{tab:contrasts} apresenta as diferenças Coroutines menos comparador, normalizadas pela média do comparador. Apenas o contraste Mixed é estatisticamente significativo após correção de Holm. A diferença CPU foi cerca de $-0{,}40\%$; em I/O, cerca de $+2{,}00\%$. Os respetivos ICs abrangem zero. Os tempos médios observados são próximos nestas duas comparações, mas os testes não demonstram equivalência.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Contrastes selecionados, com oito JVMs por modelo e quatro workers configurados. Comparadores: Pool em CPU (32 tarefas), Threads em I/O (100 pedidos) e Pool em Mixed (oito tarefas). ICs bootstrap individuais de 95\%; $p_{\mathrm H}$ ajustado por Holm. Valores negativos favorecem Coroutines.}
+  \label{tab:contrasts}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Workload & \shortstack{Diferença (\%)\\{}[IC 95\%]} & $p_{\mathrm H}$ & Cliff's $\delta$ \\
+    \midrule
+    CPU & \shortstack[r]{$-0{,}40$\\$[-1{,}19;\,+0{,}60]$} & $0{,}478943$ & $-0{,}500$ \\
+    I/O & \shortstack[r]{$+2{,}00$\\$[-0{,}86;\,+5{,}10]$} & $0{,}473349$ & $+0{,}21875$ \\
+    Mixed & \shortstack[r]{$-24{,}03$\\$[-25{,}04;\,-23{,}06]$} & $0{,}0004662$ & $-1{,}000$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Em Mixed, a redução absoluta foi de 103,76\,ms, correspondendo a 24,03\% do tempo de Pool, com $p_{\mathrm H}\approx0{,}0004662$. O IC de 95\% para a redução percentual foi 23,06--25,04\%. Cliff's delta igual a $-1$ indica que, nesta amostra, cada média JVM de Coroutines foi inferior a cada média JVM de Pool. Não mede uma redução de 100\% nem garante essa ordenação fora da amostra. Este contraste não compara Coroutines com Threads, o modelo com menor tempo descritivo para oito tarefas Mixed. Os valores $p$ sem ajuste foram aproximadamente 0,478943, 0,236674 e 0,0001554 para CPU, I/O e Mixed, respetivamente.
+
+\subsection{Memória do processo cliente}
+Em Mixed com oito tarefas, o pico médio do working set foi aproximadamente 834\,MiB para Sequential, 2\,412\,MiB para Threads, 2\,407\,MiB para Pool e 2\,413\,MiB para Coroutines. Com duas tarefas, os três modelos concorrentes ficaram próximos de 841--843\,MiB; com quatro, próximos de 2\,397--2\,405\,MiB. A alteração de escala é uma observação do processo, não uma estimativa do tamanho dos mapas vivos ou da memória por worker.
+
+Em I/O com 100 pedidos, o pico médio foi 166,45\,MiB em Threads e 166,51\,MiB em Coroutines. Não foi realizado um contraste inferencial de memória. Estes valores não sustentam uma demonstração de poupança de memória das coroutines, e diferenças de heap, alocação, garbage collection e memória nativa não foram isoladas.
+
+\section{Discussão}
 \label{sec:discussion}
-For CPU work, Pool and Coroutines produced very similar mean times, with no
-significant difference in the selected contrast. This does not establish
-equivalence. The prime-counting tasks contain no suspension points, so
-suspension cannot hide waiting within this computation. Strong scaling
-reduced elapsed time, but declining efficiency shows that additional workers
-did not yield proportional gains. Amdahl's framework~\cite{amdahl1967validity}
-helps contextualise bounded speedup; these measurements do not isolate the
-contributions of sequential work, scheduling, or hardware effects. The lower
-Threads times at larger task counts also involve more platform threads,
-since this model ignores the configured worker limit.
+\subsection{RQ1: granularidade e paralelismo CPU}
+Pool e Coroutines executam a mesma contagem de primos e apresentaram tempos muito próximos no contraste selecionado. Como este código não contém espera por I/O nem pontos de suspensão, a capacidade de suspender não fornece automaticamente uma forma de ocultar espera durante o cálculo. O resultado é compatível com implementações cujo trabalho dominante é semelhante, mas não prova igualdade de overhead nem equivalência estatística.
 
-For 100 I/O requests, Threads and Coroutines had similar observed times
-(116 and 118\,ms), without a significant difference in the selected contrast.
-Both implementations allow many outstanding HTTP requests: Threads blocks
-one platform thread per task, whereas Coroutines suspends during asynchronous
-HTTP waits, releasing dispatcher workers for other tasks. The latter is an
-architectural capability, not a demonstrated latency advantage here. In
-contrast, Pool has only four workers, each occupied during a blocking request.
-As the dispatcher limit does not bound suspended requests~\cite{kotlinLimitedParallelism},
-these results compare different concurrency policies. Similar process-memory
-peaks for Threads and Coroutines do not demonstrate a coroutine memory saving.
-The absence of a significant coroutine advantage here also cautions against
-transferring the HTTP ranking reported by Grabowiec et
-al.~\cite{grabowiec2024io} across different implementations and dispatchers.
+A redução do tempo ao aumentar $q$ de 4 para 32, com quatro workers, é compatível com melhor distribuição de trabalho entre tarefas de custo desigual. Dividir intervalos de números em partes do mesmo tamanho não uniformiza o custo de testar primalidade. Contudo, não foram recolhidos perfis por tarefa que isolem o balanceamento de carga como causa; a granularidade também altera submissão e escalonamento. Os dados mostram o efeito conjunto destas escolhas, não a contribuição individual de cada uma.
 
-For Mixed with eight tasks, Coroutines reduced mean time by 24.03\% relative
-to Pool. A plausible explanation is that suspension during HTTP waits makes
-workers available for the CPU phase of other tasks, whereas blocking Pool
-workers cannot start queued work during those waits. This overlap is
-consistent with the implementation and coroutine suspension
-semantics~\cite{elizarov2021coroutines}, but the experiment does not isolate
-it as the cause of the measured difference. Threads was faster still, while
-using eight platform threads rather than the four-worker CPU limit of
-Coroutines; this is not evidence of superiority under equal resource limits.
+No strong scaling, mais workers reduziram o tempo, mas com ganhos inferiores ao ideal linear. A referência de Amdahl ajuda a enquadrar o efeito de trabalho serial num problema fixo~\cite{amdahl1967validity}; não permite deduzir daqui uma fração serial única, pois custos de gestão, hardware híbrido, escalonamento e distribuição do trabalho também podem intervir. Os cerca de 70\%/67\% de eficiência com oito workers descrevem esse limite observado, sem identificar qual mecanismo o determinou.
 
-Across these workloads, no execution model was universally fastest. Selection
-should consider CPU demand, blocking behaviour, permitted request concurrency,
-and available resources. Suspension can enable useful overlap, while thread
-pools bound active workers, but neither property alone determines elapsed
-time or process memory. The observed rankings therefore apply to the tested
-workloads and concurrency policies rather than establishing a general ranking
-of JVM concurrency abstractions.
+Threads obteve tempos inferiores com 16 e 32 tarefas, mas aumentou também o número de platform threads. Não é uma comparação entre 32 tarefas sobre quatro threads em todos os modelos. A RQ1 mostra, assim, que granularidade e política de paralelismo têm de ser interpretadas em conjunto. O ciclo de vida também importa: Pool é recriado em cada invocação, enquanto o dispatcher de Coroutines é partilhado. Não se deve extrapolar diretamente para uma aplicação que mantenha um executor persistente.
 
+\subsection{RQ2: espera HTTP e pedidos pendentes}
+Com 100 pedidos, os tempos de Threads e Coroutines permaneceram próximos dos 100\,ms de espera simulada, acrescidos dos custos de comunicação e gestão. Ambas as implementações permitem sobrepor muitos períodos de espera. Threads mantém uma platform thread por tarefa bloqueada durante o pedido; Coroutines suspende a tarefa assíncrona e liberta capacidade de execução no dispatcher. Esta diferença arquitetural existe mesmo quando não produz uma vantagem temporal estatisticamente detetável.
 
-\section{Threats to Validity}
+Em Pool, apenas quatro tarefas podem ocupar os workers, incluindo o período de bloqueio HTTP. Os pedidos restantes aguardam em fila, pelo que aumentar o total de pedidos aumenta o número de grupos de execução. Este comportamento é consistente com a aproximação a quatro vezes o throughput sequencial para 100 pedidos, mas a experiência não decompõe os custos de rede e escalonamento. Em Coroutines, o limite quatro aplica-se à execução, não aos pedidos suspensos~\cite{kotlinLimitedParallelism}; comparar estes tempos como se ambos os modelos tivessem apenas quatro pedidos pendentes seria incorreto.
+
+A resposta à RQ2 é que o throughput depende fortemente da política de pedidos em curso. Neste servidor local, Threads e Coroutines absorveram o aumento de pedidos principalmente por sobreposição, sem crescimento proporcional do tempo total. Isto não demonstra comportamento idêntico em redes remotas, respostas maiores ou serviços com limites de ligações. A ausência de uma vantagem significativa de Coroutines face a Threads também impede transferir automaticamente o ranking HTTP de Grabowiec et al.~\cite{grabowiec2024io}, cujos dispatchers e implementações diferem dos usados aqui.
+
+\subsection{RQ3: sobreposição de CPU e I/O}
+Em Mixed com oito tarefas, a redução de 24,03\% de Coroutines face a Pool foi simultaneamente substancial na configuração medida e estatisticamente significativa no contraste selecionado. Uma explicação plausível é que a suspensão durante o HTTP permite ao dispatcher executar a fase CPU de outras tarefas, enquanto os workers bloqueados de Pool não podem iniciar trabalho em fila. A explicação é consistente com o código e a semântica de suspensão~\cite{elizarov2021coroutines}, mas não foi isolada experimentalmente. Faltam, por exemplo, perfis temporais das fases e uma variante controlada que mantenha os restantes fatores constantes.
+
+Com apenas duas tarefas, ambos os modelos têm capacidade para executar as fases CPU e esperar pelos pedidos sem uma fila equivalente à configuração de oito tarefas. Os tempos próximos observados são compatíveis com esse cenário; não constituem, por si só, um teste causal da hipótese de sobreposição. Com quatro tarefas, as diferenças descritivas continuam menores do que com oito, mas não foram realizados testes inferenciais para todos esses pontos.
+
+Threads foi ainda mais rápido com oito tarefas, utilizando oito platform threads. Cada uma pode executar a sua fase CPU e bloquear no pedido, ao passo que Coroutines está sujeita ao limite de quatro execuções simultâneas no dispatcher. A RQ3 não produz, por isso, uma recomendação universal a favor de Coroutines: mostra uma vantagem face ao Pool bloqueante selecionado e, em simultâneo, um menor tempo observado de Threads sob um limite CPU diferente.
+
+\subsection{Implicações práticas e interpretação da memória}
+A seleção de um modelo deve considerar o tipo de trabalho, os limites pretendidos para CPU e pedidos em curso, o custo do ciclo de vida e os recursos disponíveis. Um thread pool pode fornecer um limite simples de workers bloqueantes; coroutines permitem representar espera assíncrona sem manter esses workers ocupados; platform threads por tarefa podem explorar mais paralelismo quando esse número não é limitado. Nenhuma destas propriedades determina isoladamente o melhor tempo em todas as configurações.
+
+Os picos próximos de memória em I/O não demonstram uma poupança de Coroutines, nem a maior memória observada nos modelos concorrentes Mixed permite atribuir esse custo apenas às suas abstrações. O workload cria muitas substrings e mapas, e a métrica é um máximo histórico de todo o processo. Sem perfis de alocação, GC e memória nativa, atribuir causalidade a uma componente seria especulativo. As implicações práticas são condicionais às implementações medidas, e não um ranking geral das abstrações de concorrência na JVM.
+
+\section{Ameaças à validade}
 \label{sec:threats}
-\noindent\textbf{Internal validity.}
-OS scheduling and background processes may affect measurements. Fixed warm-up
-counts cannot guarantee stable JIT behaviour, and garbage collection may
-introduce variability. Randomisation within repetitions mitigates ordering
-effects, but worker campaigns were executed sequentially, leaving comparisons
-exposed to temporal drift, CPU temperature, and frequency changes.
-Manifests do not record code revisions or complete environment snapshots.
+\noindent\textbf{Validade interna.}
+Processos em segundo plano, escalonamento, frequência e temperatura do CPU podem afetar os tempos. Warm-ups fixos não garantem estabilidade da compilação JIT, e garbage collection pode introduzir variabilidade. A aleatorização interna reduz efeitos de ordem, mas as campanhas de workers foram executadas separadamente, deixando margem para deriva temporal. Os manifests não registam a revisão do código nem um retrato completo do ambiente; a versão histórica da JVM depende de confirmação do autor. Estas lacunas não podem ser corrigidas retrospetivamente por metadados inventados.
 
-\noindent\textbf{Construct validity.}
-Concurrency limits differ: Threads creates one platform thread per task,
-whereas Pool bounds workers and Coroutines bounds simultaneous execution.
-The coroutine dispatcher limit does not bound outstanding HTTP requests.
-Comparisons therefore combine execution mechanisms with concurrency policies.
-Peak process working set includes memory beyond the Java heap and cannot
-attribute memory to individual threads or coroutines. Local HTTP requests
-with a \texttt{Thread.sleep} delay approximate waiting, not the full range
-of real I/O behaviour.
+\noindent\textbf{Validade de construção.}
+Os modelos combinam mecanismos e políticas diferentes: Threads usa uma platform thread por tarefa, Pool limita workers bloqueantes e Coroutines limita execução, sem limitar pedidos suspensos. O ciclo de vida de um Pool criado por invocação difere do dispatcher partilhado; \texttt{shutdown()} não constitui uma espera explícita pela terminação de todos os workers. O working set inclui memória além do heap e não mede custos individuais de threads ou coroutines. A espera local por \texttt{Thread.sleep} não representa todos os tipos de I/O. As verificações Mixed confirmam o número total de janelas, mas não validam independentemente cada frequência.
 
-\noindent\textbf{Conclusion validity.}
-Only eight independent JVM observations support each configuration. Confidence
-intervals are approximate and sensitive to sample size and the observed
-variability. Permutation inference assumes exchangeable labels under the
-null. Holm adjustment covers only the three selected contrasts; bootstrap
-intervals have no simultaneous-coverage adjustment. Non-significance does
-not establish equivalence. The comparisons do not isolate coroutine
-suspension as the cause of performance differences.
+\noindent\textbf{Validade das conclusões.}
+Cada configuração dispõe de apenas oito observações JVM independentes. Os ICs são aproximados e sensíveis à dimensão e variabilidade da amostra. O teste de permutação pressupõe etiquetas permutáveis sob a hipótese nula; não é uma garantia contra todo o tipo de diferenças de distribuição ou dependência temporal. A correção de Holm abrange apenas os três contrastes definidos, e os ICs bootstrap não têm ajuste de cobertura simultânea. Os restantes rankings são descritivos; não significância não demonstra equivalência. Os dados não isolam a suspensão como causa das diferenças nem suportam inferências de poupança de memória por coroutine.
 
-\noindent\textbf{External validity.}
-Experiments use one Windows machine with a hybrid Intel CPU. Other processors,
-operating systems, and JVM versions may yield different results. Synthetic
-workloads and a local server limit generalisation to production applications.
-Java virtual threads were not evaluated as a client execution model.
-Conclusions apply to the implementations and configurations studied.
+\noindent\textbf{Validade externa.}
+As experiências utilizaram uma única máquina Windows com CPU Intel híbrido. Outros processadores, sistemas operativos, versões da JVM e ambientes de carga podem alterar os resultados. A sequência sintética e o servidor local com resposta curta limitam a generalização para aplicações de produção. Não foi avaliado um modelo cliente baseado em Java virtual threads; o seu uso no servidor não substitui essa comparação. As conclusões restringem-se aos workloads, implementações e configurações efetivamente estudados.
 
-
-\section{Conclusion and Future Work}
+\section{Conclusão e trabalho futuro}
 \label{sec:conclusion}
-This study compared JVM execution models across CPU, I/O, and mixed workloads.
-For CPU work (RQ1), Pool and Coroutines had similar times in the selected
-comparison, without
-a statistically significant difference. Both benefited from additional
-workers in strong scaling, although parallel efficiency declined. At 100
-I/O requests (RQ2), Threads and Coroutines also showed similar times without a
-significant difference; neither finding establishes equivalence.
+O estudo comparou Sequential, Threads, Pool e Coroutines em três tipos de workload, mantendo explícitas as diferenças de concorrência. Para a \textbf{RQ1}, aumentar o número de tarefas CPU de 4 para 32 reduziu os tempos de Pool e Coroutines com trabalho total fixo; mais workers também reduziram o tempo no strong scaling, embora a eficiência tenha diminuído. O contraste CPU selecionado apresentou uma diferença próxima de $-0{,}40\%$, sem significância estatística. O menor tempo de Threads com mais tarefas envolveu também mais platform threads.
 
-With eight Mixed tasks (RQ3), Coroutines reduced mean time by 24.03\% relative to
-Pool, with a 95\% bootstrap interval for the reduction of 23.06--25.04\% and
-Holm-adjusted $p\approx0.000466$. Threads achieved the lowest observed time
-in this configuration, but used eight platform threads, whereas Pool and
-Coroutines were configured with four workers for CPU execution. The findings
-therefore depend on workload and implemented concurrency policy, rather than
-establishing universal coroutine superiority.
+Para a \textbf{RQ2}, Threads e Coroutines mantiveram tempos próximos ao aumentar o número de pedidos até 100, elevando o throughput. A diferença entre estes modelos não foi significativa e não demonstra equivalência. Pool apresentou um crescimento do tempo com os pedidos, limitado pelos quatro workers bloqueantes.
 
-Future work should compare models under more closely matched CPU parallelism
-and outstanding-request limits, including Java virtual threads. Extending
-I/O concurrency to thousands of requests and repeating measurements across
-operating systems and processors would test the scope of these findings.
-Targeted allocation, GC, and JIT profiling could better distinguish memory
-costs and runtime effects from execution-model behaviour.
+Para a \textbf{RQ3}, com oito tarefas Mixed, Coroutines reduziu o tempo médio em 24,03\% face a Pool, com IC bootstrap de 95\% para a redução entre 23,06\% e 25,04\% e $p$ ajustado por Holm de aproximadamente 0,0004662. Threads registou o menor tempo, mas usou oito platform threads, em vez dos quatro workers CPU configurados nos outros dois modelos. Nenhum modelo foi o mais rápido em todas as configurações, e não foi demonstrada uma vantagem geral de memória das coroutines.
 
+O trabalho futuro deverá aproximar os limites de paralelismo CPU e de pedidos pendentes, avaliar Java virtual threads no cliente e ampliar a escala de I/O para milhares de pedidos. Repetir o estudo noutros sistemas e processadores ajudaria a avaliar a generalização. Perfis específicos de CPU, JIT, GC e memória permitiriam investigar os mecanismos sugeridos pela discussão, sem os confundir com causalidade já demonstrada.
 
-\section*{AI Usage Declaration}
-ChatGPT and OpenAI Codex were used to support project design, implementation,
-analysis, debugging, and manuscript preparation. The author remains
-responsible for the experiments, verification of the work, and conclusions.
+\balance
+\section*{Declaração de utilização de IA}
+ChatGPT e OpenAI Codex foram utilizados como ferramentas de apoio à conceção, implementação, análise, depuração e preparação do artigo. O autor mantém a responsabilidade pelas experiências, pela verificação do trabalho, pela interpretação científica e pelas conclusões.
 
-% References: up to two pages, in addition to the five content pages.
-% Cite only verified sources from references.bib.
+% Referências: até duas páginas, além de no máximo oito páginas de conteúdo.
+% Preservar os títulos originais e os metadados verificados da bibliografia.
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{references}
 

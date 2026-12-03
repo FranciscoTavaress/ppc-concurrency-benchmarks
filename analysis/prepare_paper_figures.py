@@ -67,7 +67,7 @@ def plot_paper_figures(frames, output_dir):
         label, color, marker = styles[model]
         ax.plot(data.workerCount, data.speedup, marker=marker, color=color, label=label)
     ax.plot([1, 8], [1, 8], "--", color="0.4", label="Ideal: S = workers")
-    ax.set(xlabel="Workers", ylabel="Speedup vs Sequential",
+    ax.set(xlabel="Workers", ylabel="Speedup face a Sequential",
            xticks=[1, 2, 4, 8], ylim=(0, 8.5))
     ax.grid(alpha=.2)
     ax.legend(frameon=False, loc="upper left")
@@ -83,11 +83,11 @@ def plot_paper_figures(frames, output_dir):
             selected = data[data.model == model].sort_values("taskCount")
             ax.errorbar(selected.taskCount, selected.meanMs, yerr=selected.stdDevMs,
                         capsize=2, marker=marker, color=color, label=label)
-        ax.set(xlabel="HTTP requests" if workload == "io" else "Tasks",
-               ylabel="Elapsed time (ms)", xticks=sorted(data.taskCount.unique()))
+        ax.set(xlabel="Pedidos HTTP" if workload == "io" else "Tarefas",
+               ylabel="Tempo de execução (ms)", xticks=sorted(data.taskCount.unique()))
         if workload == "io":
             ax.set_yscale("log")
-            ax.set_ylabel("Elapsed time (ms, log scale)")
+            ax.set_ylabel("Tempo de execução (ms, escala log)")
             ax.set_ylim(80, 14000)
             ax.set_yticks([100, 1000, 10000], ["100", "1000", "10000"])
         else:
