@@ -20,6 +20,7 @@ LaTeX is not needed to run benchmarks, reproduce analysis, generate figures, or 
 ```powershell
 git clone https://github.com/FranciscoTavaress/ppc-concurrency-benchmarks.git
 Set-Location ppc-concurrency-benchmarks
+git checkout submitted
 .\gradlew.bat build
 .\gradlew.bat test
 ```
@@ -94,7 +95,7 @@ Running `prepare_paper_figures.py` may mark the three tracked PDFs in `paper/fig
 
 ## Cleanup
 
-Preview first, then choose exploratory campaigns, derived analysis outputs, or both:
+Choose one cleanup option after previewing; the commands below are alternatives.
 
 ```powershell
 .\clean-results.ps1 -AllGenerated -WhatIf
@@ -114,7 +115,7 @@ Deletion asks for confirmation; `-Confirm:$false` explicitly bypasses it. Only r
 
 ## Submission and AI Usage
 
-Include paper source/PDF, code, data, and reproduction material in the delivery commit; tag it **`submitted`** before the course deadline and share the repository through Moodle. Commit, push, tagging, and submission are manual author actions.
+The repository includes the paper (LaTeX source and PDF), Kotlin/JVM implementation, experimental datasets, and scripts required to reproduce the analysis. The official submission is identified by the Git tag `submitted`.
 
 **Francisco Tavares** — Master's in Informatics Engineering, FCUL; [fc68018@alunos.ciencias.ulisboa.pt](mailto:fc68018@alunos.ciencias.ulisboa.pt).
 
