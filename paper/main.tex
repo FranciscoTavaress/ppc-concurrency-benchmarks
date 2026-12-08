@@ -24,15 +24,12 @@
  }
 \email{fc68018@alunos.ciencias.ulisboa.pt}
 
+\affiliation{%
+  \institution{\href{https://github.com/FranciscoTavaress/ppc-concurrency-benchmarks}{\textcolor{blue}{https://github.com/FranciscoTavaress/ppc-concurrency-benchmarks}}}
+}
+
 \begin{abstract}
-  A escolha de um modelo de concorrência depende do tipo de tarefas executadas e dos recursos disponíveis. Este estudo compara quatro modelos de execução na JVM: Sequential, Threads, Pool e Kotlin Coroutines. Foram analisados três tipos de workloads: CPU-bound, através da contagem de números primos; I/O-bound, através de pedidos HTTP; e Mixed, combinando processamento de sequências de DNA com pedidos HTTP.
-
-  Foram avaliados o tempo de execução, a granularidade das tarefas, a escalabilidade, o throughput e o pico de memória do processo (\textit{working set}). Cada configuração foi executada em oito processos JVM independentes, com períodos de warm-up e análise estatística dos resultados.
-
-\begingroup\emergencystretch=1em
-  Nas tarefas CPU-bound, Pool e Coroutines apresentaram tempos semelhantes na configuração analisada. O mesmo aconteceu entre Threads e Coroutines com 100 pedidos HTTP. Em ambos os casos, as diferenças não foram estatisticamente significativas. No workload Mixed, com oito tarefas, Coroutines reduziu o tempo médio de execução em 24,03\% relativamente a Pool, sendo esta diferença estatisticamente significativa. Contudo, Threads apresentou o menor tempo nessa configuração, utilizando oito platform threads, enquanto Pool e Coroutines estavam configurados com quatro workers.\par\endgroup
-
-  Os resultados mostram que o desempenho depende do tipo de workload e da forma como cada modelo utiliza os recursos disponíveis, não permitindo identificar um modelo que seja sempre superior.
+A escolha de um modelo de concorrência depende do tipo de tarefas executadas e dos recursos disponíveis. Este estudo compara quatro modelos de execução na JVM: Sequential, Threads, Pool e Kotlin Coroutines. Foram analisados três tipos de workloads: CPU-bound, através da contagem de números primos; I/O-bound, através de pedidos HTTP; e Mixed, combinando processamento de sequências de DNA com pedidos HTTP. Foram avaliados o tempo de execução, a granularidade das tarefas, a escalabilidade, o throughput e o pico de memória do processo (\textit{working set}). Cada configuração foi executada em oito processos JVM independentes, com períodos de warm-up e análise estatística dos resultados. Nas tarefas CPU-bound, Pool e Coroutines apresentaram tempos semelhantes na configuração analisada. O mesmo aconteceu entre Threads e Coroutines com 100 pedidos HTTP. Em ambos os casos, as diferenças não foram estatisticamente significativas. No workload Mixed, com oito tarefas, Coroutines reduziu o tempo médio de execução em 24,03\% relativamente a Pool, sendo esta diferença estatisticamente significativa. Contudo, Threads apresentou o menor tempo nessa configuração, utilizando oito platform threads, enquanto Pool e Coroutines estavam configurados com quatro workers. Os resultados mostram que o desempenho depende do tipo de workload e da forma como cada modelo utiliza os recursos disponíveis, não permitindo identificar um modelo que seja sempre superior.
 \end{abstract}
 
 \pagestyle{plain}
